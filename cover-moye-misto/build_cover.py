@@ -15,6 +15,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CLEAN = "--clean" in sys.argv
+# анимация: --frame N --frames M  (T = N/M, петля 0..1)
+FRAME = int(sys.argv[sys.argv.index("--frame") + 1]) if "--frame" in sys.argv else None
+NF = int(sys.argv[sys.argv.index("--frames") + 1]) if "--frames" in sys.argv else 48
+T = (FRAME or 0) / NF
+ANIM = FRAME is not None
+SIZE = int(sys.argv[sys.argv.index("--size") + 1]) if "--size" in sys.argv else 3000
+TAU = 2 * math.pi
 FONTS = HERE / "fonts"
 
 # ---------- палитра ----------
@@ -38,6 +45,7 @@ SMOKE_D = "#6A5348"
 DENIM = "#1B1B1D"
 
 rnd = random.Random(7)
+frnd = random.Random(1000 + (FRAME or 0))  # случайности конкретного кадра
 out = []
 
 
@@ -141,7 +149,8 @@ def sky():
 def moon():
     cx, cy, r = 700, 258, 122
     a(f'<circle cx="{cx}" cy="{cy}" r="{r+14}" fill="none" stroke="{BONE}" '
-      f'stroke-width="2.5" stroke-dasharray="3 9" stroke-linecap="round"/>')
+      f'stroke-width="2.5" stroke-dasharray="3 9" stroke-linecap="round" '
+      f'stroke-dashoffset="{-T*48:.2f}"/>')
     a(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{MUSTARD}" stroke="{INK}" stroke-width="3.4"/>')
     # растровая тень на луне
     a(f'<path d="M{cx-r} {cy} A{r} {r} 0 0 0 {cx+r*0.2} {cy+r*0.98} '
@@ -164,6 +173,8 @@ def windows(x0, x1, ytop, ybot, cw=9, ch=11, gx=5, gy=6):
         x = x0 + 6
         while x + cw < x1 - 4:
             lit = rnd.random() < 0.38
+            if ANIM and frnd.random() < 0.035:
+                lit = not lit
             a(f'<rect x="{x:.1f}" y="{y:.1f}" width="{cw}" height="{ch}" '
               f'fill="{MUSTARD if lit else NAVY}" stroke="{INK}" stroke-width="1"/>')
             x += cw + gx
@@ -255,8 +266,11 @@ def blast_furnace(x0):
         t = i / 8
         line(x0 - 40 + 67 * t, BASE - 172 * t, x0 - 30 + 64 * t, BASE - 170 * t, sw=1)
     # вспышка факела
+    fs = 1 + 0.25 * math.sin(TAU * T * 6) + (0.15 * frnd.random() if ANIM else 0)
+    a(f'<g transform="translate({x0+46} 408) scale({fs:.3f}) translate({-x0-46} -408)">')
     path(f"M{x0+40} 408 Q{x0+28} 392 {x0+42} 378 Q{x0+40} 394 {x0+52} 386 Q{x0+56} 400 {x0+44} 408Z",
          fill=MUSTARD, sw=2)
+    a('</g>')
 
 
 def city():
@@ -311,6 +325,15 @@ def smoke():
     for (x, y, r) in ((60, 120, 130), (200, 70, 120), (340, 110, 110), (120, 250, 115),
                       (300, 245, 105), (440, 200, 90), (30, 330, 90), (470, 70, 80), (520, 300, 60)):
         puffs.append((x, y, r))
+    # дыхание дыма: каждый клуб пульсирует и дрейфует по кругу (петля)
+    if ANIM:
+        moved = []
+        for i, (x, y, r) in enumerate(puffs):
+            ph = TAU * (T + i * 0.137)
+            amp = min(r, 120) * 0.07
+            moved.append((x + amp * math.cos(ph) - 0.5 * amp, y + amp * math.sin(ph),
+                          r * (1 + 0.06 * math.sin(ph + 1.3))))
+        puffs = moved
     # контур: сначала все круги с толстой обводкой, потом заливка поверх
     a('<g>')
     for x, y, r in puffs:
@@ -339,12 +362,14 @@ def water_and_bank():
         x = rnd.uniform(0, 1000)
         y = rnd.uniform(612, 760)
         w = rnd.uniform(6, 22) * (y - 560) / 120
+        x += 4 * math.sin(TAU * (2 * T) + y * 0.15) if ANIM else 0
         line(x, y, x + w, y, stroke=MUSTARD if rnd.random() < 0.45 else BONE,
              sw=1.8, extra='opacity="0.85"')
     for _ in range(40):
         x = rnd.uniform(0, 340)
         y = rnd.uniform(700, 1000)
         w = rnd.uniform(14, 40)
+        x += 7 * math.sin(TAU * T + y * 0.05) if ANIM else 0
         path(f"M{x:.0f} {y:.0f} q{w/4:.0f} -5 {w/2:.0f} 0 t{w/2:.0f} 0", stroke="#3A5266", sw=2.4)
 
 
@@ -569,9 +594,16 @@ def hero():
     tail = [(620, 402), (585, 394), (548, 378), (508, 390), (474, 370), (446, 384), (424, 374),
             (434, 390), (418, 398), (436, 404), (424, 416), (452, 412), (480, 422), (512, 412),
             (548, 424), (584, 418), (612, 426)]
+    def flap(px, py):
+        k = max(0.0, (612 - px) / 190)          # у шеи не двигается, к концу сильнее
+        return px + 6 * k * math.sin(TAU * 3 * T + px * 0.05), \
+            py + 16 * k * math.sin(TAU * 3 * T - px * 0.045)
+    tail = [flap(px, py) for px, py in tail]
     poly(tail, MUSTARD, sw=2.6)
     for x in (470, 520, 568):
-        line(x, 372 + (x - 470) * 0.1, x - 6, 422 - (x - 470) * 0.04, stroke=RUST, sw=6)
+        x0, y0 = flap(x, 372 + (x - 470) * 0.1)
+        x1, y1 = flap(x - 6, 422 - (x - 470) * 0.04)
+        line(x0, y0, x1, y1, stroke=RUST, sw=6)
     wrap = [(606, 398), (690, 392), (700, 414), (692, 428), (612, 432), (602, 418)]
     poly(wrap, MUSTARD, sw=2.8)
     line(626, 396, 622, 430, stroke=RUST, sw=6)
@@ -601,6 +633,12 @@ def hero():
     # пустые глаза
     a(f'<ellipse cx="630" cy="300" rx="14" ry="17" fill="{INK}"/>')
     a(f'<ellipse cx="673" cy="297" rx="15.5" ry="18.5" fill="{INK}"/>')
+    # моргание: два кадра за петлю
+    if ANIM and FRAME in (NF // 2, NF // 2 + 1):
+        lid = 1.0 if FRAME == NF // 2 + 1 else 0.6
+        for cx, cy, rx, ry in ((630, 300, 14, 17), (673, 297, 15.5, 18.5)):
+            a(f'<path d="M{cx-rx-2} {cy-ry-2} H{cx+rx+2} V{cy - ry + 2*ry*lid + 1:.1f} H{cx-rx-2}Z" '
+              f'fill="{SKIN}" stroke="{INK}" stroke-width="2.4"/>')
     # брови, мешки под глазами
     poly([(610, 278), (646, 284), (645, 290), (612, 284)], INK, sw=1)
     poly([(658, 284), (696, 272), (697, 278), (659, 290)], INK, sw=1)
@@ -623,6 +661,8 @@ def hero():
     hair = [(708, 284), (713, 262), (700, 238), (676, 225), (650, 220), (620, 222), (590, 228),
             (556, 220), (584, 240), (546, 250), (582, 258), (550, 272), (588, 272), (556, 292),
             (598, 288), (604, 268), (618, 250), (650, 244), (688, 248), (703, 268)]
+    hair = [(px + (2.5 * math.sin(TAU * 4 * T + py) if px < 600 else 0),
+             py + (5 * math.sin(TAU * 4 * T + px * 0.1) if px < 600 else 0)) for px, py in hair]
     poly(hair, INK, sw=2)
     fringe = [(618, 250), (652, 243), (692, 249), (684, 264), (670, 256), (658, 270), (646, 256),
               (632, 268), (626, 256)]
@@ -638,10 +678,21 @@ def wind():
     for (x, y, l, c) in ((1000, 470, 190, BONE), (990, 520, 140, BONE), (1000, 660, 210, BONE),
                          (960, 700, 120, BONE), (520, 450, 110, BONE), (540, 655, 80, BONE),
                          (1000, 180, 150, BONE), (980, 215, 90, BONE)):
-        path(f"M{x} {y} q{-l/2:.0f} 10 {-l} -6", stroke=INK, sw=5.5)
-        path(f"M{x} {y} q{-l/2:.0f} 10 {-l} -6", stroke=c, sw=2.6)
+        op = 1.0
+        if ANIM:
+            ph = (T * 2 + (x * 0.0007 + y * 0.0031)) % 1      # бегут справа налево
+            x = x + 140 - ph * 320
+            op = math.sin(math.pi * ph) ** 0.6
+        o = f'opacity="{op:.2f}"'
+        path(f"M{x:.1f} {y} q{-l/2:.0f} 10 {-l} -6", stroke=INK, sw=5.5, extra=o)
+        path(f"M{x:.1f} {y} q{-l/2:.0f} 10 {-l} -6", stroke=c, sw=2.6, extra=o)
     # летящие листки
-    for (x, y, r) in ((505, 610, -18), (800, 120, 24)):
+    for i, (x, y, r) in enumerate(((505, 610, -18), (800, 120, 24))):
+        if ANIM:
+            ph = (T + i * 0.5) % 1
+            x = 1080 - ph * 1200
+            y = y + 30 * math.sin(TAU * (ph * 2 + i * 0.3))
+            r = r - 720 * ph
         a(f'<g transform="translate({x} {y}) rotate({r})">')
         poly([(-16, -11), (16, -13), (15, 11), (-15, 12)], BONE, sw=2)
         for k in range(4):
@@ -696,6 +747,8 @@ def lettering():
 # ======================================================================
 # сборка
 # ======================================================================
+_b = ((FRAME or 0) // 2) % 3 if ANIM else 0
+BOIL = (4 + _b, 9 + _b, 2 + _b)
 DEFS = f"""
 <defs>
   <pattern id="dotsOrange" width="9" height="9" patternUnits="userSpaceOnUse">
@@ -703,15 +756,15 @@ DEFS = f"""
   <pattern id="dotsRust" width="7" height="7" patternUnits="userSpaceOnUse">
     <circle cx="3.5" cy="3.5" r="1.7" fill="{RUST_D}" opacity="0.8"/></pattern>
   <filter id="rough" x="-5%" y="-5%" width="110%" height="110%">
-    <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="4" result="n"/>
+    <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="{BOIL[0]}" result="n"/>
     <feDisplacementMap in="SourceGraphic" in2="n" scale="2.6" xChannelSelector="R" yChannelSelector="G"/>
   </filter>
   <filter id="roughText" x="-5%" y="-5%" width="110%" height="110%">
-    <feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" seed="9" result="n"/>
+    <feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" seed="{BOIL[1]}" result="n"/>
     <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/>
   </filter>
   <filter id="grain" x="0" y="0" width="100%" height="100%">
-    <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="2" stitchTiles="stitch"/>
+    <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="{BOIL[2]}" stitchTiles="stitch"/>
     <feColorMatrix type="matrix" values="0 0 0 0 0.08  0 0 0 0 0.07  0 0 0 0 0.06  0 0 0 -2.2 1.35"/>
   </filter>
   <filter id="paper" x="0" y="0" width="100%" height="100%">
@@ -750,7 +803,7 @@ def build():
 
 
 def font_face(name, file):
-    return f"@font-face{{font-family:'{name}';src:url('fonts/{file}');}}"
+    return f"@font-face{{font-family:'{name}';src:url('{'../' if ANIM else ''}fonts/{file}');}}"
 
 
 def main():
@@ -762,9 +815,12 @@ def main():
     ])
     html = f"""<!doctype html><html><head><meta charset="utf-8"><title>Моє місто</title>
 <style>{css}html,body{{margin:0;background:{INK}}}svg{{display:block}}</style></head>
-<body><svg xmlns="http://www.w3.org/2000/svg" width="3000" height="3000" viewBox="0 0 1000 1000">
+<body><svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 1000 1000">
 {DEFS}{"".join(out)}</svg></body></html>"""
     name = "cover_clean.html" if CLEAN else "cover.html"
+    if ANIM:
+        (HERE / "frames").mkdir(exist_ok=True)
+        name = f"frames/f{FRAME:03d}.html"
     (HERE / name).write_text(html, encoding="utf-8")
     print("wrote", name)
 

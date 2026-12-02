@@ -102,3 +102,26 @@ Mad Magazine («главное влияние до сих пор»), Ронал�
 - [Prospect — Design faults](https://www.prospectmagazine.co.uk/magazine/designfaults)
 - [Phaidon — Ten questions for Jamie Hewlett](https://staging2.phaidon.com/agenda/art/articles/2012/december/05/ten-questions-for-graphic-artist-jamie-hewlett)
 - [Wikipedia — Jamie Hewlett](https://en.wikipedia.org/wiki/Jamie_Hewlett)
+
+---
+
+## 4. Анимация
+
+| Файл | Что это |
+|---|---|
+| `cover_anim.gif` | Бесшовная петля 640×640, 4 с, 12 кадров/с |
+| `cover_anim.mp4` | 1080×1080, H.264, петля повторена 3 раза (12 с), для постов и сторис |
+
+Что движется: дым из труб дышит и дрейфует; линии ветра бегут справа налево; шарф и чёлка
+бьются на ветру; через кадр пролетают листки; окна панелек мигают; факел домны вспыхивает;
+пунктир вокруг луны вращается; рябь на воде; герой один раз моргает пустыми глазами.
+Контур и буквы «кипят» (меняется шум каждые 2 кадра), как в рисованной анимации «на двойках».
+
+Пересборка (нужен ffmpeg):
+
+```bash
+for i in $(seq 0 47); do python3 build_cover.py --frame $i --frames 48 --size 1080; done
+node render_frames.js 1080 48
+ffmpeg -framerate 12 -i frames/f%03d.png -vf "scale=640:640:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" -loop 0 cover_anim.gif
+ffmpeg -framerate 12 -stream_loop 2 -i frames/f%03d.png -c:v libx264 -pix_fmt yuv420p -crf 22 -r 24 -movflags +faststart cover_anim.mp4
+```
